@@ -11,7 +11,7 @@
 </p>
 
 <div align="center">
-  <video src="https://github.com/user-attachments/assets/8ddb2138-9577-44bf-9bb6-da541db4d4c3" autoplay loop muted playsinline width="100%"></video>
+  <video src="https://github.com/user-attachments/assets/8ddb2138-9577-44bf-9bb6-da541db4d4c3" autoplay loop muted playsinline controls="false" style="pointer-events: none; width: 100%;"></video>
   <p><i>demonstration of work</i></p>
 </div>
 
