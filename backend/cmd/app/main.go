@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/zkqw3r/FLIBRY/internal/cache"
 	"github.com/zkqw3r/FLIBRY/internal/config"
 	"github.com/zkqw3r/FLIBRY/internal/database"
 	"github.com/zkqw3r/FLIBRY/internal/db"
@@ -31,14 +33,16 @@ type Handlers struct {
 	userService *services.UserService
 	queries     *db.Queries
 	torClient   *http.Client
+	redisCache  *cache.RedisCache
 }
 
-func NewHandlers(bs *services.BookService, us *services.UserService, q *db.Queries, tc *http.Client) *Handlers {
+func NewHandlers(bs *services.BookService, us *services.UserService, q *db.Queries, tc *http.Client, rc *cache.RedisCache) *Handlers {
 	return &Handlers{
 		bookService: bs,
 		userService: us,
 		queries:     q,
 		torClient:   tc,
+		redisCache:  rc,
 	}
 }
 
@@ -328,9 +332,20 @@ func (h *Handlers) LogoutPOST(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "success"})
 }
 
+type coverCache struct {
+	ContentType string `json:"content_type"`
+	Data        []byte `json:"data"`
+}
+
 func (h *Handlers) GetCover(c *gin.Context) {
 	flibustaID := c.Param("flibustaID")
 	placeholderSVG := `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 300'><rect width='200' height='300' fill='#181818'/></svg>`
+
+	var cached coverCache
+	if h.redisCache != nil && h.redisCache.Get(c.Request.Context(), "cover:"+flibustaID, &cached) {
+		c.Data(http.StatusOK, cached.ContentType, cached.Data)
+		return
+	}
 
 	book, err := h.queries.GetBookByFlibustaID(c.Request.Context(), pgtype.Text{String: flibustaID, Valid: true})
 	if err != nil || !book.CoverUrl.Valid || book.CoverUrl.String == "" {
@@ -347,8 +362,26 @@ func (h *Handlers) GetCover(c *gin.Context) {
 	}
 	defer resp.Body.Close()
 
-	c.Header("Content-Type", resp.Header.Get("Content-Type"))
-	c.DataFromReader(http.StatusOK, resp.ContentLength, resp.Header.Get("Content-Type"), resp.Body, nil)
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		c.Header("Content-Type", "image/svg+xml")
+		c.String(http.StatusOK, placeholderSVG)
+		return
+	}
+
+	contentType := resp.Header.Get("Content-Type")
+	if contentType == "" {
+		contentType = "image/jpeg"
+	}
+
+	if h.redisCache != nil && len(data) > 0 {
+		h.redisCache.Set(c.Request.Context(), "cover:"+flibustaID, coverCache{
+			ContentType: contentType,
+			Data:        data,
+		}, 7*24*time.Hour)
+	}
+
+	c.Data(http.StatusOK, contentType, data)
 }
 
 func (h *Handlers) GetCoverByID(c *gin.Context) {
@@ -378,15 +411,22 @@ func main() {
 
 	queries := db.New(pool)
 
+	redisCache, err := cache.NewRedisCache(cfg.RedisHost, cfg.RedisPort)
+	if err != nil {
+		log.Printf("[WARN] Redis initialization failed, caching disabled: %v", err)
+	} else {
+		defer redisCache.Close()
+	}
+
 	torClient, err := torclient.NewTorClient(cfg.TorProxyURL)
 	if err != nil {
 		log.Fatal("Cannot connect to Tor proxy")
 	}
 
 	emailService, _ := services.NewEmailService("credentials.json")
-	bookService := services.NewBookService(queries, torClient, cfg.TorFlibustaURL, cfg.StoragePath)
+	bookService := services.NewBookService(queries, torClient, cfg.TorFlibustaURL, cfg.StoragePath, redisCache)
 	userService := services.NewUserService(queries, emailService)
-	appHandlers := NewHandlers(bookService, userService, queries, torClient)
+	appHandlers := NewHandlers(bookService, userService, queries, torClient, redisCache)
 
 	r := gin.Default()
 

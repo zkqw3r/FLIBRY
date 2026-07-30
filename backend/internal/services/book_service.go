@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/zkqw3r/FLIBRY/internal/cache"
 	"github.com/zkqw3r/FLIBRY/internal/db"
 	"github.com/zkqw3r/FLIBRY/internal/flibusta"
 	"golang.org/x/sync/singleflight"
@@ -25,21 +26,30 @@ type BookService struct {
 	torClient   *http.Client
 	flibustaUrl string
 	storagePath string
+	redisCache  *cache.RedisCache
 
 	// requestGroup prevents duplicate concurrent downloads for the same book
 	requestGroup singleflight.Group
 }
 
-func NewBookService(queries *db.Queries, torClient *http.Client, flibustaUrl, storagePath string) *BookService {
+func NewBookService(queries *db.Queries, torClient *http.Client, flibustaUrl, storagePath string, redisCache *cache.RedisCache) *BookService {
 	return &BookService{
 		queries:     queries,
 		torClient:   torClient,
 		flibustaUrl: flibustaUrl,
 		storagePath: storagePath,
+		redisCache:  redisCache,
 	}
 }
 
 func (s *BookService) SearchBooks(ctx context.Context, query string) ([]db.Book, error) {
+	cacheKey := fmt.Sprintf("search:%s", strings.ToLower(strings.TrimSpace(query)))
+	var cachedResults []db.Book
+	if s.redisCache != nil && s.redisCache.Get(ctx, cacheKey, &cachedResults) {
+		log.Printf("Found %d search results in Redis cache for query: %s", len(cachedResults), query)
+		return cachedResults, nil
+	}
+
 	// Search in the database first
 	params := db.SearchBooksParams{
 		Column1: pgtype.Text{String: query, Valid: true},
@@ -53,6 +63,9 @@ func (s *BookService) SearchBooks(ctx context.Context, query string) ([]db.Book,
 
 	if len(data) >= 5 {
 		log.Printf("Found %d books in DB, returning without Tor", len(data))
+		if s.redisCache != nil && len(data) > 0 {
+			s.redisCache.Set(ctx, cacheKey, data, 1*time.Hour)
+		}
 		return data, nil
 	}
 
@@ -65,6 +78,9 @@ func (s *BookService) SearchBooks(ctx context.Context, query string) ([]db.Book,
 	if err != nil {
 		log.Printf("Tor search error: %v", err)
 		if len(data) > 0 {
+			if s.redisCache != nil {
+				s.redisCache.Set(ctx, cacheKey, data, 15*time.Minute)
+			}
 			return data, nil
 		}
 		return []db.Book{}, nil
@@ -75,6 +91,9 @@ func (s *BookService) SearchBooks(ctx context.Context, query string) ([]db.Book,
 		select {
 		case <-torCtx.Done():
 			log.Printf("Tor processing timeout, returning %d books", len(results))
+			if s.redisCache != nil && len(results) > 0 {
+				s.redisCache.Set(ctx, cacheKey, results, 30*time.Minute)
+			}
 			return results, nil
 		default:
 		}
@@ -117,6 +136,10 @@ func (s *BookService) SearchBooks(ctx context.Context, query string) ([]db.Book,
 			continue
 		}
 		results = append(results, book)
+	}
+
+	if s.redisCache != nil && len(results) > 0 {
+		s.redisCache.Set(ctx, cacheKey, results, 2*time.Hour)
 	}
 
 	return results, nil
@@ -293,11 +316,27 @@ func (s *BookService) ExtractTextFromEpub(filePath string) (string, error) {
 }
 
 func (s *BookService) ExtractBookStructure(filePath string) (*BookStructure, error) {
-	ext := strings.ToLower(filepath.Ext(filePath))
-	if ext == ".fb2" {
-		return s.extractFB2Structure(filePath)
+	cacheKey := fmt.Sprintf("structure:%s", filePath)
+	var cachedStructure BookStructure
+	if s.redisCache != nil && s.redisCache.Get(context.Background(), cacheKey, &cachedStructure) {
+		log.Printf("Found book structure in Redis cache for: %s", filePath)
+		return &cachedStructure, nil
 	}
-	return s.extractEPUBStructure(filePath)
+
+	ext := strings.ToLower(filepath.Ext(filePath))
+	var structure *BookStructure
+	var err error
+	if ext == ".fb2" {
+		structure, err = s.extractFB2Structure(filePath)
+	} else {
+		structure, err = s.extractEPUBStructure(filePath)
+	}
+
+	if err == nil && structure != nil && s.redisCache != nil {
+		s.redisCache.Set(context.Background(), cacheKey, structure, 24*time.Hour)
+	}
+
+	return structure, err
 }
 
 func (s *BookService) extractFB2Structure(filePath string) (*BookStructure, error) {

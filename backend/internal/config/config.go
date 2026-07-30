@@ -21,12 +21,23 @@ type Config struct {
 	StoragePath    string
 	SessionSecret  string
 	TemplatesPath  string
+	RedisHost      string
+	RedisPort      string
 }
 
 func Load() (*Config, error) {
 	// Ignore error: .env is optional in production as variables are injected via Docker
 	if err := godotenv.Load(); err != nil {
 		log.Println("[INFO] .env file not found. Using system environment variables.")
+	}
+
+	redisHost := os.Getenv("REDIS_HOST")
+	if redisHost == "" {
+		redisHost = "redis"
+	}
+	redisPort := os.Getenv("REDIS_PORT")
+	if redisPort == "" {
+		redisPort = "6379"
 	}
 
 	return &Config{
@@ -42,6 +53,8 @@ func Load() (*Config, error) {
 		StoragePath:    os.Getenv("STORAGE_PATH"),
 		SessionSecret:  os.Getenv("SESSION_SECRET"),
 		TemplatesPath:  os.Getenv("TEMPLATES_PATH"),
+		RedisHost:      redisHost,
+		RedisPort:      redisPort,
 	}, nil
 }
 

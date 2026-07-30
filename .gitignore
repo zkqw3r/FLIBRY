@@ -12,9 +12,6 @@ storage/books/*
 !storage/books/.gitkeep
 
 main
-*.exe
-*.exe~
-*.dll
 *.so
 *.dylib
 *.test
@@ -24,7 +21,6 @@ bin/
 *.log
 tmp/
 temp/
-repomix-output.txt
 
 .idea/
 .vscode/
