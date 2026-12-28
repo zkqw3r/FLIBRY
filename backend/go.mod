@@ -4,7 +4,6 @@ go 1.25.7
 
 require (
 	github.com/alexedwards/argon2id v1.0.0
-	github.com/gin-contrib/cors v1.7.7
 	github.com/gin-contrib/sessions v1.1.0
 	github.com/gin-gonic/gin v1.12.0
 	github.com/jackc/pgx/v5 v5.9.1

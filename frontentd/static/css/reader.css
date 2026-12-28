@@ -711,3 +711,25 @@ body {
 		transform: scale(0.98);
 	}
 }
+
+.chapter-text {
+	white-space: pre-line;
+	overflow-wrap: anywhere;
+}
+
+#accountError,
+#progressError {
+	text-align: center;
+	background: #54272d;
+	color: white;
+	padding: 8px;
+}
+
+#accountError a,
+#retrySave {
+	text-decoration: underline;
+	color: inherit;
+	background: transparent;
+	border: none;
+	cursor: pointer;
+}

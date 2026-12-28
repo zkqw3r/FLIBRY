@@ -1,0 +1,17 @@
+services:
+  backend:
+    environment:
+      EMAIL_VERIFICATION: "true"
+    volumes:
+      - type: bind
+        source: ./credentials.json
+        target: /app/credentials.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./token.json
+        target: /app/token.json
+        read_only: true
+        bind:
+          create_host_path: false

@@ -1,33 +1,39 @@
 package torclient
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
-
-	"golang.org/x/net/proxy"
 )
 
-// NewTorClient creates an HTTP client configured to route traffic through a Tor SOCKS5 proxy.
+// SOCKS5 resolves catalog names at the proxy, including .onion addresses.
 func NewTorClient(proxyURL string) (*http.Client, error) {
-	parsedURL, err := url.Parse(proxyURL)
-	if err != nil {
-		return nil, err
+	proxy, err := url.Parse(proxyURL)
+	if err != nil || (proxy.Scheme != "socks5" && proxy.Scheme != "socks5h") || proxy.Hostname() == "" || proxy.Port() == "" {
+		return nil, errors.New("invalid SOCKS5 proxy URL")
 	}
-
-	dialer, err := proxy.SOCKS5("tcp", parsedURL.Host, nil, proxy.Direct)
-	if err != nil {
-		return nil, err
-	}
-
 	transport := &http.Transport{
-		Dial: dialer.Dial,
+		Proxy:               http.ProxyURL(proxy),
+		MaxConnsPerHost:     12,
+		IdleConnTimeout:     60 * time.Second,
+		TLSHandshakeTimeout: 15 * time.Second,
 	}
-
-	client := &http.Client{
-		Transport: transport,
+	return &http.Client{
+		Transport: retryTransport{base: transport, delay: 750 * time.Millisecond},
 		Timeout:   180 * time.Second,
-	}
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 || !SameOrigin(via[0].URL, req.URL) {
+				return http.ErrUseLastResponse
+			}
+			return nil
+		},
+	}, nil
+}
 
-	return client, nil
+func SameOrigin(base, target *url.URL) bool {
+	return (base.Scheme == "http" || base.Scheme == "https") && base.Hostname() != "" &&
+		base.Scheme == target.Scheme && strings.EqualFold(base.Host, target.Host) &&
+		base.User == nil && target.User == nil && target.Opaque == ""
 }

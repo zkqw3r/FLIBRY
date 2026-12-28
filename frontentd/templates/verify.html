@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Подтверждение почты — FLIBRY</title>
+    <link rel="stylesheet" href="/static/css/main.css">
+</head>
+<body>
+    <div class="background"></div>
+    <main class="container" style="min-height: 100vh; display: flex; align-items: center; justify-content: center;">
+        <div class="auth-card">
+            <h1>Подтверждение почты</h1>
+            {{if .error}}
+            <p class="error show">{{.error}}</p>
+            <a href="/register">Регистрация</a>
+            {{else}}
+            <p class="subtitle">Подтвердите адрес, если вы регистрировались в FLIBRY.</p>
+            <form method="post" action="/verify">
+                <input type="hidden" name="token" value="{{.token}}">
+                <button type="submit">Подтвердить почту</button>
+            </form>
+            {{end}}
+        </div>
+    </main>
+</body>
+</html>

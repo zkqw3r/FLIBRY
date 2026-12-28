@@ -1,21 +1,15 @@
-# Git
-.git/
-.gitignore
-
-# IDE
-.vscode/
-.idea/
-
-# Logs
-*.log
-
-# OS
-.DS_Store
-Thumbs.db
-
-# Documentation
+.git
+**/.env*
+**/credentials.json
+**/token.json
+**/*secret*.json
+**/main
+**/*.log
+**/*.test
+**/*.out
+**/.idea
+**/.vscode
+storage
+demonstration.gif
 *.md
-!DEPLOY.md
-
-# Credentials
-credentials.json
+test-results/

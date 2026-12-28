@@ -115,6 +115,8 @@ h1 {
 }
 
 .search-container {
+	display: flex;
+	align-items: center;
 	background: rgba(255, 255, 255, 0.03);
 	backdrop-filter: blur(60px) saturate(200%);
 	-webkit-backdrop-filter: blur(60px) saturate(200%);
@@ -137,6 +139,7 @@ h1 {
 }
 
 #search {
+	min-width: 0;
 	width: 100%;
 	background: transparent;
 	border: none;
@@ -157,6 +160,22 @@ h1 {
 	color: rgba(255, 255, 255, 0.4);
 	font-weight: 400;
 	text-align: center;
+}
+
+.search-submit {
+	margin-right: 12px;
+	padding: 10px 16px;
+	border: 0;
+	border-radius: 10px;
+	cursor: pointer;
+	background: #fff;
+	color: #111;
+	font: inherit;
+	font-weight: 600;
+}
+
+.search-container:has(.htmx-request) .search-submit {
+	visibility: hidden;
 }
 
 #loading {
@@ -753,4 +772,40 @@ h1 {
 	.nav-links {
 		gap: 16px;
 	}
+}
+
+.request-error {
+	position: fixed;
+	z-index: 1100;
+	top: 80px;
+	left: 50%;
+	transform: translateX(-50%);
+	background: #391d27;
+	color: #ffd1d1;
+}
+
+#library-results .book-card ~ .empty-state {
+	display: none;
+}
+
+.book-actions form {
+	display: flex;
+	flex: 1;
+}
+
+.book-actions button {
+	cursor: pointer;
+}
+
+.library-pagination {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-wrap: wrap;
+	gap: 16px;
+	margin: 32px 0;
+}
+
+.library-pagination .btn {
+	flex: none;
 }

@@ -2,99 +2,85 @@ package config
 
 import (
 	"errors"
-	"log"
+	"fmt"
+	"net/url"
 	"os"
-
-	"github.com/joho/godotenv"
+	"strconv"
+	"strings"
 )
 
 type Config struct {
-	ServerPort     string
-	DBHost         string
-	DBPort         string
-	DBUser         string
-	DBPassword     string
-	DBName         string
-	DBSSLMode      string
-	TorProxyURL    string
-	TorFlibustaURL string
-	StoragePath    string
-	SessionSecret  string
-	TemplatesPath  string
-	RedisHost      string
-	RedisPort      string
+	ServerPort        string
+	DBHost            string
+	DBPort            string
+	DBUser            string
+	DBPassword        string
+	DBName            string
+	DBSSLMode         string
+	TorProxyURL       string
+	TorFlibustaURL    string
+	StoragePath       string
+	SessionSecret     string
+	TemplatesPath     string
+	RedisHost         string
+	RedisPort         string
+	PublicURL         string
+	EmailVerification bool
 }
 
 func Load() (*Config, error) {
-	// Ignore error: .env is optional in production as variables are injected via Docker
-	if err := godotenv.Load(); err != nil {
-		log.Println("[INFO] .env file not found. Using system environment variables.")
+	verify, err := strconv.ParseBool(os.Getenv("EMAIL_VERIFICATION"))
+	if err != nil {
+		return nil, errors.New("set EMAIL_VERIFICATION to true or false")
 	}
-
-	redisHost := os.Getenv("REDIS_HOST")
-	if redisHost == "" {
-		redisHost = "redis"
+	c := &Config{
+		ServerPort:        os.Getenv("PORT"),
+		DBHost:            os.Getenv("DB_HOST"),
+		DBPort:            os.Getenv("DB_PORT"),
+		DBUser:            os.Getenv("DB_USER"),
+		DBPassword:        os.Getenv("DB_PASSWORD"),
+		DBName:            os.Getenv("DB_NAME"),
+		DBSSLMode:         os.Getenv("DB_SSLMODE"),
+		TorProxyURL:       os.Getenv("TOR_PROXY"),
+		TorFlibustaURL:    strings.TrimRight(os.Getenv("FLIBUSTA_URL"), "/"),
+		StoragePath:       os.Getenv("STORAGE_PATH"),
+		SessionSecret:     os.Getenv("SESSION_SECRET"),
+		TemplatesPath:     os.Getenv("TEMPLATES_PATH"),
+		RedisHost:         os.Getenv("REDIS_HOST"),
+		RedisPort:         os.Getenv("REDIS_PORT"),
+		PublicURL:         strings.TrimRight(os.Getenv("PUBLIC_URL"), "/"),
+		EmailVerification: verify,
 	}
-	redisPort := os.Getenv("REDIS_PORT")
-	if redisPort == "" {
-		redisPort = "6379"
+	if c.RedisHost == "" {
+		c.RedisHost = "redis"
 	}
-
-	return &Config{
-		ServerPort:     os.Getenv("PORT"),
-		DBHost:         os.Getenv("DB_HOST"),
-		DBPort:         os.Getenv("DB_PORT"),
-		DBUser:         os.Getenv("DB_USER"),
-		DBPassword:     os.Getenv("DB_PASSWORD"),
-		DBName:         os.Getenv("DB_NAME"),
-		DBSSLMode:      os.Getenv("DB_SSLMODE"),
-		TorProxyURL:    os.Getenv("TOR_PROXY"),
-		TorFlibustaURL: os.Getenv("FLIBUSTA_URL"),
-		StoragePath:    os.Getenv("STORAGE_PATH"),
-		SessionSecret:  os.Getenv("SESSION_SECRET"),
-		TemplatesPath:  os.Getenv("TEMPLATES_PATH"),
-		RedisHost:      redisHost,
-		RedisPort:      redisPort,
-	}, nil
+	if c.RedisPort == "" {
+		c.RedisPort = "6379"
+	}
+	return c, c.Validate()
 }
 
 func (c *Config) Validate() error {
-	if c.ServerPort == "" {
-		return errors.New("environment variable PORT is not set")
+	for name, value := range map[string]string{
+		"PORT": c.ServerPort, "DB_HOST": c.DBHost, "DB_PORT": c.DBPort, "DB_USER": c.DBUser,
+		"DB_PASSWORD": c.DBPassword, "DB_NAME": c.DBName, "DB_SSLMODE": c.DBSSLMode,
+		"TOR_PROXY": c.TorProxyURL, "STORAGE_PATH": c.StoragePath, "TEMPLATES_PATH": c.TemplatesPath,
+	} {
+		if strings.TrimSpace(value) == "" {
+			return fmt.Errorf("environment variable %s is not set", name)
+		}
 	}
-	if c.DBHost == "" {
-		return errors.New("environment variable DB_HOST is not set")
+	if len(strings.TrimSpace(c.SessionSecret)) < 32 || strings.HasSuffix(strings.TrimSpace(c.SessionSecret), "change_this_in_production") {
+		return errors.New("SESSION_SECRET must be a new random key of at least 32 bytes")
 	}
-	if c.DBPort == "" {
-		return errors.New("environment variable DB_PORT is not set")
+	for name, raw := range map[string]string{"PUBLIC_URL": c.PublicURL, "FLIBUSTA_URL": c.TorFlibustaURL} {
+		u, err := url.Parse(raw)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+			return fmt.Errorf("%s must be an HTTP(S) origin without path or credentials", name)
+		}
+		if name == "PUBLIC_URL" && u.Scheme != "https" && u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1" && u.Hostname() != "::1" {
+			return errors.New("PUBLIC_URL must use HTTPS outside localhost")
+		}
 	}
-	if c.DBUser == "" {
-		return errors.New("environment variable DB_USER is not set")
-	}
-	if c.DBPassword == "" {
-		return errors.New("environment variable DB_PASSWORD is not set")
-	}
-	if c.DBName == "" {
-		return errors.New("environment variable DB_NAME is not set")
-	}
-	if c.DBSSLMode == "" {
-		return errors.New("environment variable DB_SSLMODE is not set")
-	}
-	if c.TorProxyURL == "" {
-		return errors.New("environment variable TOR_PROXY is not set")
-	}
-	if c.TorFlibustaURL == "" {
-		return errors.New("environment variable FLIBUSTA_URL is not set")
-	}
-	if c.StoragePath == "" {
-		return errors.New("environment variable STORAGE_PATH is not set")
-	}
-	if c.SessionSecret == "" {
-		return errors.New("environment variable SESSION_SECRET is not set")
-	}
-	if c.TemplatesPath == "" {
-		return errors.New("environment variable TEMPLATES_PATH is not set")
-	}
-
 	return nil
 }

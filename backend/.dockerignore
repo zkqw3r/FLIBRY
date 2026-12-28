@@ -30,3 +30,8 @@ Thumbs.db
 # Temporary files
 tmp/
 temp/
+
+.env.*
+credentials.json
+token.json
+*secret*.json

@@ -1,34 +1,17 @@
-FROM golang:alpine AS builder
-
+FROM golang:1.26 AS dependencies
 WORKDIR /app
-
-# Copy dependency files
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 
-# Copy backend source code
+FROM dependencies AS builder
 COPY backend/ .
+RUN CGO_ENABLED=0 go build -trimpath -o /app/main ./cmd/app
 
-# Build the application
-RUN CGO_ENABLED=0 GOOS=linux go build -o /app/main ./cmd/app/main.go
-
-# Final image
-FROM alpine:latest
-
+FROM alpine:3.23
 WORKDIR /app
-
-# Add CA certificates for HTTPS requests
-RUN apk --no-cache add ca-certificates
-
-# Copy the binary from the builder stage
+RUN apk --no-cache add ca-certificates && mkdir -p /app/storage/books && chown 1000:1000 /app/storage/books
 COPY --from=builder /app/main .
-
-# Copy frontend templates and static files
 COPY frontentd /frontentd
-
-# Create directory for book storage
-RUN mkdir -p /app/storage/books
-
+USER 1000:1000
 EXPOSE 8080
-
 CMD ["./main"]

@@ -1,6 +1,6 @@
-FROM alpine:latest
+FROM alpine:3.23
 
-RUN apk --no-cache add tor obfs4proxy lyrebird ca-certificates
+RUN apk --no-cache add tor lyrebird ca-certificates
 
 RUN mkdir -p /var/lib/tor
 COPY torrc /etc/tor/torrc

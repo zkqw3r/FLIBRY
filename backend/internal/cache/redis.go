@@ -15,14 +15,13 @@ type RedisCache struct {
 }
 
 func NewRedisCache(host, port string) (*RedisCache, error) {
-	addr := fmt.Sprintf("%s:%s", host, port)
 	if host == "" {
 		host = "localhost"
 	}
 	if port == "" {
 		port = "6379"
 	}
-	addr = fmt.Sprintf("%s:%s", host, port)
+	addr := fmt.Sprintf("%s:%s", host, port)
 
 	client := redis.NewClient(&redis.Options{
 		Addr:         addr,
@@ -37,6 +36,7 @@ func NewRedisCache(host, port string) (*RedisCache, error) {
 	defer cancel()
 
 	if err := client.Ping(ctx).Err(); err != nil {
+		client.Close()
 		return nil, fmt.Errorf("failed to connect to redis at %s: %w", addr, err)
 	}
 

@@ -1,46 +1,30 @@
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: flbr_postgres
+    restart: unless-stopped
     environment:
       POSTGRES_USER: flibusta_user
-      POSTGRES_PASSWORD: flbr
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Run ./setup.sh first}
       POSTGRES_DB: flibusta_db
-    ports:
-      - "5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./backend/db/migrations/001_init.sql:/docker-entrypoint-initdb.d/001_init.sql
+      - ./backend/db/migrations:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U flibusta_user -d flibusta_db"]
-      interval: 10s
+      interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
 
   tor:
-    build:
-      context: ./tor
-      dockerfile: Dockerfile
-    container_name: flbr_tor
-    ports:
-      - "9050:9050"
+    build: ./tor
     restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "nc", "-z", "localhost", "9050"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
 
   redis:
     image: redis:7-alpine
-    container_name: flbr_redis
-    ports:
-      - "6379:6379"
-    volumes:
-      - redis_data:/data
+    command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru", "--save", ""]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
+      interval: 5s
       timeout: 5s
       retries: 5
     restart: unless-stopped
@@ -49,38 +33,45 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
-    container_name: flbr_backend
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     environment:
+      GIN_MODE: release
       PORT: 8080
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
+      EMAIL_VERIFICATION: ${EMAIL_VERIFICATION:-false}
       DB_HOST: postgres
       DB_PORT: 5432
       DB_USER: flibusta_user
-      DB_PASSWORD: flbr
+      DB_PASSWORD: ${DB_PASSWORD:?Run ./setup.sh first}
       DB_NAME: flibusta_db
       DB_SSLMODE: disable
       TOR_PROXY: socks5h://tor:9050
       FLIBUSTA_URL: http://flibustaongezhld6dibs2dps6vm4nvqg2kp7vgowbu76tzopgnhazqd.onion
       STORAGE_PATH: /app/storage/books
-      SESSION_SECRET: your_very_secret_key_change_this_in_production
+      SESSION_SECRET: ${SESSION_SECRET:?Run ./setup.sh first}
       TEMPLATES_PATH: /frontentd/templates
       REDIS_HOST: redis
       REDIS_PORT: 6379
     volumes:
       - ./storage/books:/app/storage/books
-      - ./frontentd:/frontentd
-      - ./credentials.json:/app/credentials.json:ro
-      - ./token.json:/app/token.json:ro
+      - ./frontentd:/frontentd:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 4s
+      retries: 5
+      start_period: 15s
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
+        required: false
       tor:
         condition: service_started
     restart: unless-stopped
 
 volumes:
   postgres_data:
-  redis_data:

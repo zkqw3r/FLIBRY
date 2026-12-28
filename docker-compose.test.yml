@@ -1,0 +1,38 @@
+name: flibry-tests
+services:
+  database:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: flibry_test
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Run ./setup.sh first}
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d flibry_test"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+
+  tests:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: dependencies
+    working_dir: /src/backend
+    volumes:
+      - ./backend:/src/backend:ro
+      - ./frontentd:/src/frontentd:ro
+    environment:
+      FLIBRY_TEST_DATABASE_URL: "host=database user=postgres dbname=flibry_test sslmode=disable"
+      GIN_MODE: release
+      PGPASSWORD: ${DB_PASSWORD:?Run ./setup.sh first}
+    depends_on:
+      database:
+        condition: service_healthy
+    command:
+      - sh
+      - -ec
+      - |
+        go vet ./...
+        go test -count=1 -race ./...
+        FLIBRY_LOAD=1 go test -count=1 -v -run '^TestLoad' ./cmd/app

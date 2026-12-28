@@ -16,39 +16,14 @@ import (
 
 type EmailService struct {
 	gmailService *gmail.Service
+	publicURL    string
 }
 
-func getTokenFromWeb(config *oauth2.Config) (*oauth2.Token, error) {
-	url := config.AuthCodeURL("state-token", oauth2.AccessTypeOffline)
-	fmt.Printf("Please authorize gmail OAuth2.0:\n%s\n", url)
-	fmt.Print("Enter verification code: ")
-	var authCode string
-	if _, err := fmt.Scan(&authCode); err != nil {
-		return nil, fmt.Errorf("unable to read authorization code: %w", err)
-	}
-
-	tok, err := config.Exchange(context.Background(), authCode)
-	if err != nil {
-		return nil, fmt.Errorf("unable to retrieve token: %w", err)
-	}
-	return tok, saveToken("token.json", tok)
-}
-
-func saveToken(path string, token *oauth2.Token) error {
-	f, err := os.Create(path)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-
-	return json.NewEncoder(f).Encode(token)
-}
-
-func getToken(config *oauth2.Config) (*oauth2.Token, error) {
+func getToken() (*oauth2.Token, error) {
 	tokFile := "token.json"
 	file, err := os.Open(tokFile)
 	if err != nil {
-		return getTokenFromWeb(config)
+		return nil, err
 	}
 	defer file.Close()
 
@@ -57,10 +32,13 @@ func getToken(config *oauth2.Config) (*oauth2.Token, error) {
 	if err != nil {
 		return nil, fmt.Errorf("unable to decode token: %w", err)
 	}
+	if tok.RefreshToken == "" && !tok.Valid() {
+		return nil, fmt.Errorf("missing valid Gmail token")
+	}
 	return tok, nil
 }
 
-func NewEmailService(credentialsPath string) (*EmailService, error) {
+func NewEmailService(credentialsPath, publicURL string) (*EmailService, error) {
 	b, err := os.ReadFile(credentialsPath)
 	if err != nil {
 		return nil, fmt.Errorf("unable to read credentials: %w", err)
@@ -71,7 +49,7 @@ func NewEmailService(credentialsPath string) (*EmailService, error) {
 		return nil, fmt.Errorf("unable to parse credentials: %w", err)
 	}
 
-	token, err := getToken(config)
+	token, err := getToken()
 	if err != nil {
 		return nil, fmt.Errorf("unable to get token config: %w", err)
 	}
@@ -82,12 +60,12 @@ func NewEmailService(credentialsPath string) (*EmailService, error) {
 	}
 
 	return &EmailService{
-		gmailService: srv,
+		gmailService: srv, publicURL: publicURL,
 	}, nil
 }
 
-func (s *EmailService) SendVerificationEmail(to, token string) error {
-	verificationLink := fmt.Sprintf("http://localhost:8080/verify?token=%s", token)
+func (s *EmailService) SendVerificationEmail(ctx context.Context, to, token string) error {
+	verificationLink := fmt.Sprintf("%s/verify?token=%s", s.publicURL, token)
 	subject := "Flibusta Registration Confirmation"
 	body := fmt.Sprintf("Welcome!\n\nPlease follow the link to confirm your registration:\n%s\n", verificationLink)
 
@@ -106,7 +84,7 @@ func (s *EmailService) SendVerificationEmail(to, token string) error {
 		Raw: raw,
 	}
 
-	_, err := s.gmailService.Users.Messages.Send("me", gmailMessage).Do()
+	_, err := s.gmailService.Users.Messages.Send("me", gmailMessage).Context(ctx).Do()
 	if err != nil {
 		return fmt.Errorf("unable to send email: %w", err)
 	}

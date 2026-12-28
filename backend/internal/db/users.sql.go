@@ -13,10 +13,17 @@ import (
 
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (
-    username, email, password_hash, verification_token
+    username, email, password_hash, verification_token, is_verified
 ) VALUES (
-    $1, $2, $3, $4
+    $1, $2, $3, $4, $5
 )
+ON CONFLICT (username) DO UPDATE
+SET verification_token = EXCLUDED.verification_token,
+    is_verified = EXCLUDED.is_verified,
+    created_at = NOW()
+WHERE users.is_verified IS FALSE
+  AND users.email = EXCLUDED.email
+  AND users.password_hash = EXCLUDED.password_hash
 RETURNING id, username, email, password_hash, is_verified, verification_token, created_at
 `
 
@@ -25,6 +32,7 @@ type CreateUserParams struct {
 	Email             string      `json:"email"`
 	PasswordHash      string      `json:"password_hash"`
 	VerificationToken pgtype.Text `json:"verification_token"`
+	IsVerified        pgtype.Bool `json:"is_verified"`
 }
 
 func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, error) {
@@ -33,6 +41,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		arg.Email,
 		arg.PasswordHash,
 		arg.VerificationToken,
+		arg.IsVerified,
 	)
 	var i User
 	err := row.Scan(
@@ -48,29 +57,28 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, username, email, password_hash, is_verified, verification_token, created_at FROM users 
-WHERE id = $1 
+SELECT id, username, is_verified, created_at FROM users
+WHERE id = $1
 LIMIT 1
 `
 
-func (q *Queries) GetUserByID(ctx context.Context, id int32) (User, error) {
+type GetUserByIDRow struct {
+	ID         int32            `json:"id"`
+	Username   string           `json:"username"`
+	IsVerified pgtype.Bool      `json:"is_verified"`
+	CreatedAt  pgtype.Timestamp `json:"created_at"`
+}
+
+func (q *Queries) GetUserByID(ctx context.Context, id int32) (GetUserByIDRow, error) {
 	row := q.db.QueryRow(ctx, getUserByID, id)
-	var i User
-	err := row.Scan(
-		&i.ID,
-		&i.Username,
-		&i.Email,
-		&i.PasswordHash,
-		&i.IsVerified,
-		&i.VerificationToken,
-		&i.CreatedAt,
-	)
+	var i GetUserByIDRow
+	err := row.Scan(&i.ID, &i.Username, &i.IsVerified, &i.CreatedAt)
 	return i, err
 }
 
 const getUserByUsername = `-- name: GetUserByUsername :one
-SELECT id, username, email, password_hash, is_verified, verification_token, created_at FROM users 
-WHERE username = $1 
+SELECT id, username, email, password_hash, is_verified, verification_token, created_at FROM users
+WHERE username = $1
 LIMIT 1
 `
 
@@ -90,9 +98,11 @@ func (q *Queries) GetUserByUsername(ctx context.Context, username string) (User,
 }
 
 const verifyUser = `-- name: VerifyUser :one
-UPDATE users 
+UPDATE users
 SET is_verified = true, verification_token = NULL
-WHERE verification_token = $1 
+WHERE verification_token = $1
+  AND is_verified IS FALSE
+  AND created_at >= NOW() - INTERVAL '24 hours'
 RETURNING id, username, email, password_hash, is_verified, verification_token, created_at
 `
 

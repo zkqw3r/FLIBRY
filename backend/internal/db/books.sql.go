@@ -11,95 +11,69 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const createBook = `-- name: CreateBook :one
-INSERT INTO books (
-    title, 
-    author, 
-    flibusta_id, 
-    cover_url, 
-    description
-) VALUES (
-    $1, $2, $3, $4, $5
-)
-RETURNING id, title, author, flibusta_id, file_path, cover_url, description, created_at
-`
-
-type CreateBookParams struct {
-	Title       string      `json:"title"`
-	Author      pgtype.Text `json:"author"`
-	FlibustaID  pgtype.Text `json:"flibusta_id"`
-	CoverUrl    pgtype.Text `json:"cover_url"`
-	Description pgtype.Text `json:"description"`
-}
-
-func (q *Queries) CreateBook(ctx context.Context, arg CreateBookParams) (Book, error) {
-	row := q.db.QueryRow(ctx, createBook,
-		arg.Title,
-		arg.Author,
-		arg.FlibustaID,
-		arg.CoverUrl,
-		arg.Description,
-	)
-	var i Book
-	err := row.Scan(
-		&i.ID,
-		&i.Title,
-		&i.Author,
-		&i.FlibustaID,
-		&i.FilePath,
-		&i.CoverUrl,
-		&i.Description,
-		&i.CreatedAt,
-	)
-	return i, err
-}
-
-const getBookByFlibustaID = `-- name: GetBookByFlibustaID :one
-SELECT id, title, author, flibusta_id, file_path, cover_url, description, created_at FROM books 
-WHERE flibusta_id = $1 
-LIMIT 1
-`
-
-func (q *Queries) GetBookByFlibustaID(ctx context.Context, flibustaID pgtype.Text) (Book, error) {
-	row := q.db.QueryRow(ctx, getBookByFlibustaID, flibustaID)
-	var i Book
-	err := row.Scan(
-		&i.ID,
-		&i.Title,
-		&i.Author,
-		&i.FlibustaID,
-		&i.FilePath,
-		&i.CoverUrl,
-		&i.Description,
-		&i.CreatedAt,
-	)
-	return i, err
-}
-
 const getBookByID = `-- name: GetBookByID :one
-SELECT id, title, author, flibusta_id, file_path, cover_url, description, created_at FROM books 
-WHERE id = $1 
+SELECT id, flibusta_id, file_path FROM books
+WHERE id = $1
 LIMIT 1
 `
 
-func (q *Queries) GetBookByID(ctx context.Context, id int32) (Book, error) {
+type GetBookByIDRow struct {
+	ID         int32       `json:"id"`
+	FlibustaID pgtype.Text `json:"flibusta_id"`
+	FilePath   pgtype.Text `json:"file_path"`
+}
+
+func (q *Queries) GetBookByID(ctx context.Context, id int32) (GetBookByIDRow, error) {
 	row := q.db.QueryRow(ctx, getBookByID, id)
-	var i Book
-	err := row.Scan(
-		&i.ID,
-		&i.Title,
-		&i.Author,
-		&i.FlibustaID,
-		&i.FilePath,
-		&i.CoverUrl,
-		&i.Description,
-		&i.CreatedAt,
-	)
+	var i GetBookByIDRow
+	err := row.Scan(&i.ID, &i.FlibustaID, &i.FilePath)
+	return i, err
+}
+
+const getCoverURL = `-- name: GetCoverURL :one
+SELECT cover_url FROM books
+WHERE flibusta_id = $1
+LIMIT 1
+`
+
+func (q *Queries) GetCoverURL(ctx context.Context, flibustaID pgtype.Text) (pgtype.Text, error) {
+	row := q.db.QueryRow(ctx, getCoverURL, flibustaID)
+	var coverUrl pgtype.Text
+	err := row.Scan(&coverUrl)
+	return coverUrl, err
+}
+
+const getReaderBook = `-- name: GetReaderBook :one
+SELECT b.id, b.title, b.author, b.flibusta_id, b.file_path, ub.reading_progress
+FROM books b
+LEFT JOIN user_books ub ON ub.book_id = b.id AND ub.user_id = $2
+WHERE b.id = $1
+LIMIT 1
+`
+
+type GetReaderBookParams struct {
+	ID     int32       `json:"id"`
+	UserID pgtype.Int4 `json:"user_id"`
+}
+
+type GetReaderBookRow struct {
+	ID              int32       `json:"id"`
+	Title           string      `json:"title"`
+	Author          pgtype.Text `json:"author"`
+	FlibustaID      pgtype.Text `json:"flibusta_id"`
+	FilePath        pgtype.Text `json:"file_path"`
+	ReadingProgress pgtype.Text `json:"reading_progress"`
+}
+
+func (q *Queries) GetReaderBook(ctx context.Context, arg GetReaderBookParams) (GetReaderBookRow, error) {
+	row := q.db.QueryRow(ctx, getReaderBook, arg.ID, arg.UserID)
+	var i GetReaderBookRow
+	err := row.Scan(&i.ID, &i.Title, &i.Author, &i.FlibustaID, &i.FilePath, &i.ReadingProgress)
 	return i, err
 }
 
 const listBooks = `-- name: ListBooks :many
-SELECT id, title, author, flibusta_id, file_path, cover_url, description, created_at FROM books 
+SELECT id, title, author, flibusta_id, file_path, cover_url, description, created_at FROM books
 ORDER BY created_at DESC
 LIMIT $1 OFFSET $2
 `
@@ -139,10 +113,10 @@ func (q *Queries) ListBooks(ctx context.Context, arg ListBooksParams) ([]Book, e
 }
 
 const searchBooks = `-- name: SearchBooks :many
-SELECT id, title, author, flibusta_id, file_path, cover_url, description, created_at FROM books 
-WHERE title ILIKE '%' || $1 || '%' 
+SELECT id, title, author, flibusta_id FROM books
+WHERE title ILIKE '%' || $1 || '%'
    OR author ILIKE '%' || $1 || '%'
-ORDER BY created_at DESC
+ORDER BY created_at DESC, id DESC
 LIMIT $2 OFFSET $3
 `
 
@@ -152,25 +126,23 @@ type SearchBooksParams struct {
 	Offset  int32       `json:"offset"`
 }
 
-func (q *Queries) SearchBooks(ctx context.Context, arg SearchBooksParams) ([]Book, error) {
+type SearchBooksRow struct {
+	ID         int32       `json:"id"`
+	Title      string      `json:"title"`
+	Author     pgtype.Text `json:"author"`
+	FlibustaID pgtype.Text `json:"flibusta_id"`
+}
+
+func (q *Queries) SearchBooks(ctx context.Context, arg SearchBooksParams) ([]SearchBooksRow, error) {
 	rows, err := q.db.Query(ctx, searchBooks, arg.Column1, arg.Limit, arg.Offset)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Book
+	var items []SearchBooksRow
 	for rows.Next() {
-		var i Book
-		if err := rows.Scan(
-			&i.ID,
-			&i.Title,
-			&i.Author,
-			&i.FlibustaID,
-			&i.FilePath,
-			&i.CoverUrl,
-			&i.Description,
-			&i.CreatedAt,
-		); err != nil {
+		var i SearchBooksRow
+		if err := rows.Scan(&i.ID, &i.Title, &i.Author, &i.FlibustaID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -182,8 +154,8 @@ func (q *Queries) SearchBooks(ctx context.Context, arg SearchBooksParams) ([]Boo
 }
 
 const updateBookFilePath = `-- name: UpdateBookFilePath :exec
-UPDATE books 
-SET file_path = $1 
+UPDATE books
+SET file_path = $1
 WHERE id = $2
 `
 
@@ -195,4 +167,45 @@ type UpdateBookFilePathParams struct {
 func (q *Queries) UpdateBookFilePath(ctx context.Context, arg UpdateBookFilePathParams) error {
 	_, err := q.db.Exec(ctx, updateBookFilePath, arg.FilePath, arg.ID)
 	return err
+}
+
+const upsertCatalogBooks = `-- name: UpsertCatalogBooks :many
+INSERT INTO books (title, author, flibusta_id, cover_url, description)
+SELECT item->>'title', item->>'author', item->>'flibusta_id',
+       item->>'cover_url', item->>'description'
+FROM jsonb_array_elements($1::jsonb) AS incoming(item)
+ORDER BY item->>'flibusta_id'
+ON CONFLICT (flibusta_id) DO UPDATE
+SET title = EXCLUDED.title,
+    author = EXCLUDED.author,
+    cover_url = COALESCE(EXCLUDED.cover_url, books.cover_url),
+    description = EXCLUDED.description
+RETURNING id, title, author, flibusta_id
+`
+
+type UpsertCatalogBooksRow struct {
+	ID         int32       `json:"id"`
+	Title      string      `json:"title"`
+	Author     pgtype.Text `json:"author"`
+	FlibustaID pgtype.Text `json:"flibusta_id"`
+}
+
+func (q *Queries) UpsertCatalogBooks(ctx context.Context, entries []byte) ([]UpsertCatalogBooksRow, error) {
+	rows, err := q.db.Query(ctx, upsertCatalogBooks, entries)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UpsertCatalogBooksRow
+	for rows.Next() {
+		var i UpsertCatalogBooksRow
+		if err := rows.Scan(&i.ID, &i.Title, &i.Author, &i.FlibustaID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

@@ -28,3 +28,4 @@ temp/
 *.swo
 .DS_Store
 Thumbs.db
+test-results/

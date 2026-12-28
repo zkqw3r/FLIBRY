@@ -24,7 +24,7 @@ CREATE TABLE user_books (
     user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
     book_id INTEGER REFERENCES books(id) ON DELETE CASCADE,
     is_favorite BOOLEAN DEFAULT FALSE,
-    reading_progress VARCHAR(500),  -- CFI позиция в книге
+    reading_progress VARCHAR(500),  -- Номер главы, начиная с 1
     progress_percent INTEGER DEFAULT 0,
     last_read_at TIMESTAMP,
     UNIQUE(user_id, book_id)

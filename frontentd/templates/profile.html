@@ -5,11 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>FLIBRY - Профиль</title>
     <link rel="stylesheet" href="/static/css/main.css">
-    <script src="https://unpkg.com/htmx.org@1.9.10"></script>
+    <meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"historyCacheSize":0}'>
+    <script defer src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.11/dist/htmx.min.js" integrity="sha384-2OatzQy1H+Zd/IIrjr1TcuDGqLXeHhbooAyJY1KdQMKnr4LZ22k31GBLdYKHmVjg" crossorigin="anonymous"></script>
+    <script defer src="/static/js/app.js"></script>
 </head>
-<body>
+<body data-account="{{.User.ID}}">
     <div class="background"></div>
-    
+
     <nav class="navbar">
         <div class="nav-content">
             <a href="/" class="nav-logo">FLIBRY</a>
@@ -20,13 +22,14 @@
             </div>
         </div>
     </nav>
-    
+    <div class="error request-error" id="error" role="alert"></div>
+
     <div class="container" style="padding-top: 120px; display: flex; justify-content: center;">
         <div class="auth-card" style="width: 100%; max-width: 500px; text-align: center;">
             <div style="font-size: 64px; margin-bottom: 16px;">👤</div>
             <h1 style="font-size: 32px; margin-bottom: 8px;">Профиль</h1>
             <p class="subtitle" style="margin-bottom: 32px;">Добро пожаловать, {{.User.Username}}!</p>
-            
+
             <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.1); border-radius: 16px; padding: 24px; margin-bottom: 32px; text-align: left;">
                 <div style="margin-bottom: 20px;">
                     <p style="color: rgba(255,255,255,0.5); font-size: 13px; margin-bottom: 4px; text-transform: uppercase; letter-spacing: 1px;">Логин</p>
@@ -38,13 +41,13 @@
                 </div>
             </div>
 
-            <button class="btn btn-secondary" 
-                    style="width: 100%; border-color: rgba(239, 68, 68, 0.3); color: #ef4444; font-size: 16px; padding: 16px;" 
-                    hx-post="/logout" 
-                    hx-swap="none" 
-                    onclick="setTimeout(() => window.location.href='/login', 200)">
-                Выйти из аккаунта
-            </button>
+            <form method="post" action="/logout" hx-post="/logout" hx-swap="none">
+                <input type="hidden" name="account" value="{{.User.ID}}">
+                <button type="submit" class="btn btn-secondary"
+                        style="width: 100%; background: transparent; border-color: rgba(239, 68, 68, 0.3); color: #ef4444; font-size: 16px; padding: 16px;">
+                    Выйти из аккаунта
+                </button>
+            </form>
         </div>
     </div>
 </body>

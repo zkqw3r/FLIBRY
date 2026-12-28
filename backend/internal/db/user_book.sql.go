@@ -17,10 +17,13 @@ INSERT INTO user_books (
     book_id,
     is_favorite
 ) VALUES (
-    $1, $2, $3
+    $1, $2, COALESCE($3::boolean, TRUE)
 )
-ON CONFLICT (user_id, book_id) 
-DO UPDATE SET is_favorite = EXCLUDED.is_favorite
+ON CONFLICT (user_id, book_id)
+DO UPDATE SET is_favorite = COALESCE(
+    $3::boolean,
+    NOT COALESCE(user_books.is_favorite, FALSE)
+)
 RETURNING id, user_id, book_id, is_favorite, reading_progress, progress_percent, last_read_at
 `
 
@@ -45,59 +48,62 @@ func (q *Queries) AddBookToUser(ctx context.Context, arg AddBookToUserParams) (U
 	return i, err
 }
 
-const getUserBook = `-- name: GetUserBook :one
-SELECT id, user_id, book_id, is_favorite, reading_progress, progress_percent, last_read_at FROM user_books
-WHERE user_id = $1 AND book_id = $2
-LIMIT 1
+const getFavoriteIDs = `-- name: GetFavoriteIDs :many
+SELECT book_id FROM user_books
+WHERE user_id = $1 AND is_favorite IS TRUE
+  AND book_id = ANY($2::integer[])
 `
 
-type GetUserBookParams struct {
-	UserID pgtype.Int4 `json:"user_id"`
-	BookID pgtype.Int4 `json:"book_id"`
+type GetFavoriteIDsParams struct {
+	UserID     pgtype.Int4 `json:"user_id"`
+	Candidates []int32     `json:"candidates"`
 }
 
-func (q *Queries) GetUserBook(ctx context.Context, arg GetUserBookParams) (UserBook, error) {
-	row := q.db.QueryRow(ctx, getUserBook, arg.UserID, arg.BookID)
-	var i UserBook
-	err := row.Scan(
-		&i.ID,
-		&i.UserID,
-		&i.BookID,
-		&i.IsFavorite,
-		&i.ReadingProgress,
-		&i.ProgressPercent,
-		&i.LastReadAt,
-	)
-	return i, err
+func (q *Queries) GetFavoriteIDs(ctx context.Context, arg GetFavoriteIDsParams) ([]pgtype.Int4, error) {
+	rows, err := q.db.Query(ctx, getFavoriteIDs, arg.UserID, arg.Candidates)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.Int4
+	for rows.Next() {
+		var i pgtype.Int4
+		if err := rows.Scan(&i); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getUserBooks = `-- name: GetUserBooks :many
-SELECT 
-    b.id,
-    b.title,
-    b.author,
-    b.cover_url,
-    ub.is_favorite,
-    ub.progress_percent,
-    ub.last_read_at
+SELECT b.id, b.title, b.author, b.flibusta_id, ub.progress_percent
 FROM user_books ub
 JOIN books b ON b.id = ub.book_id
-WHERE ub.user_id = $1
-ORDER BY ub.last_read_at DESC
+WHERE ub.user_id = $1 AND ub.is_favorite IS TRUE
+ORDER BY ub.last_read_at DESC NULLS LAST, ub.book_id DESC
+LIMIT $2 OFFSET $3
 `
 
-type GetUserBooksRow struct {
-	ID              int32            `json:"id"`
-	Title           string           `json:"title"`
-	Author          pgtype.Text      `json:"author"`
-	CoverUrl        pgtype.Text      `json:"cover_url"`
-	IsFavorite      pgtype.Bool      `json:"is_favorite"`
-	ProgressPercent pgtype.Int4      `json:"progress_percent"`
-	LastReadAt      pgtype.Timestamp `json:"last_read_at"`
+type GetUserBooksParams struct {
+	UserID pgtype.Int4 `json:"user_id"`
+	Limit  int32       `json:"limit"`
+	Offset int32       `json:"offset"`
 }
 
-func (q *Queries) GetUserBooks(ctx context.Context, userID pgtype.Int4) ([]GetUserBooksRow, error) {
-	rows, err := q.db.Query(ctx, getUserBooks, userID)
+type GetUserBooksRow struct {
+	ID              int32       `json:"id"`
+	Title           string      `json:"title"`
+	Author          pgtype.Text `json:"author"`
+	FlibustaID      pgtype.Text `json:"flibusta_id"`
+	ProgressPercent pgtype.Int4 `json:"progress_percent"`
+}
+
+func (q *Queries) GetUserBooks(ctx context.Context, arg GetUserBooksParams) ([]GetUserBooksRow, error) {
+	rows, err := q.db.Query(ctx, getUserBooks, arg.UserID, arg.Limit, arg.Offset)
 	if err != nil {
 		return nil, err
 	}
@@ -105,15 +111,7 @@ func (q *Queries) GetUserBooks(ctx context.Context, userID pgtype.Int4) ([]GetUs
 	var items []GetUserBooksRow
 	for rows.Next() {
 		var i GetUserBooksRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Title,
-			&i.Author,
-			&i.CoverUrl,
-			&i.IsFavorite,
-			&i.ProgressPercent,
-			&i.LastReadAt,
-		); err != nil {
+		if err := rows.Scan(&i.ID, &i.Title, &i.Author, &i.FlibustaID, &i.ProgressPercent); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -140,12 +138,13 @@ func (q *Queries) RemoveBookFromUser(ctx context.Context, arg RemoveBookFromUser
 }
 
 const updateReadingProgress = `-- name: UpdateReadingProgress :exec
-UPDATE user_books 
-SET 
-    reading_progress = $1,
-    progress_percent = $2,
+INSERT INTO user_books (
+    reading_progress, progress_percent, user_id, book_id, is_favorite, last_read_at
+) VALUES ($1, $2, $3, $4, FALSE, NOW())
+ON CONFLICT (user_id, book_id) DO UPDATE
+SET reading_progress = EXCLUDED.reading_progress,
+    progress_percent = EXCLUDED.progress_percent,
     last_read_at = NOW()
-WHERE user_id = $3 AND book_id = $4
 `
 
 type UpdateReadingProgressParams struct {

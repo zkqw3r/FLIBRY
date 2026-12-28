@@ -1,7 +1,9 @@
 package flibusta
 
 import (
+	"context"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -36,30 +38,46 @@ type OPDSLink struct {
 	Type string `xml:"type,attr"`
 }
 
-func SearchBooks(client *http.Client, baseURL, query string) (*OPDSFeed, error) {
+type CatalogStatus int
+
+func (code CatalogStatus) Error() string {
+	return fmt.Sprintf("unexpected OPDS status: %d", code)
+}
+
+var ErrInvalidFeed = errors.New("invalid OPDS response")
+var ErrUnsupportedFormat = errors.New("no supported book format")
+
+func SearchBooks(ctx context.Context, client *http.Client, baseURL, query string) (*OPDSFeed, error) {
 	searchUrl := fmt.Sprintf("%s/opds/search?searchType=books&searchTerm=%s", baseURL, url.QueryEscape(query))
 
-	resp, err := client.Get(searchUrl)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, searchUrl, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("unexpected HTTP status: %d", resp.StatusCode)
+		return nil, CatalogStatus(resp.StatusCode)
 	}
 
 	const maxResponseSize = 5 * 1024 * 1024
-	limitedReader := io.LimitReader(resp.Body, maxResponseSize)
+	limitedReader := io.LimitReader(resp.Body, maxResponseSize+1)
 
 	body, err := io.ReadAll(limitedReader)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read response body: %w", err)
 	}
 
+	if len(body) > maxResponseSize {
+		return nil, fmt.Errorf("%w: response exceeds size limit", ErrInvalidFeed)
+	}
 	var feed OPDSFeed
 	if err := xml.Unmarshal(body, &feed); err != nil {
-		return nil, fmt.Errorf("failed to parse XML: %w", err)
+		return nil, fmt.Errorf("%w: %w", ErrInvalidFeed, err)
 	}
 
 	return &feed, nil
